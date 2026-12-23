@@ -6,6 +6,7 @@ import {
   generateUnitCode,
   generateMultipleUnitCodes,
 } from "../utils/smartCode.js";
+import { parsePaginationAndSort } from "../utils/listQuery.js";
 // import fs from "fs";
 // import path from "path";
 // import { fileURLToPath } from "url";
@@ -164,9 +165,26 @@ export const restockItem = async (req, res, next) => {
 
 export const getItems = async (req, res, next) => {
   try {
-    const { search } = req.query;
+    const { search, category, procurement_year } = req.query;
+    const listQuery = parsePaginationAndSort(req.query, {
+      sortFields: [
+        "id",
+        "name",
+        "model_code",
+        "category",
+        "procurement_year",
+        "created_at",
+      ],
+      defaultSortBy: "name",
+    });
+
+    if (listQuery.error) {
+      return sendError(res, listQuery.error, 400);
+    }
 
     const where = {};
+    if (category) where.category = category;
+    if (procurement_year) where.procurement_year = parseInt(procurement_year);
     if (search) {
       where.OR = [
         { name: { contains: search, mode: "insensitive" } },
@@ -177,6 +195,10 @@ export const getItems = async (req, res, next) => {
 
     const items = await prisma.itemMasters.findMany({
       where,
+      orderBy: listQuery.orderBy,
+      ...(listQuery.paginationRequested
+        ? { skip: listQuery.skip, take: listQuery.take }
+        : {}),
       include: {
         photos: true,
         pic: {
@@ -218,7 +240,25 @@ export const getItems = async (req, res, next) => {
       }),
     );
 
-    return sendSuccess(res, "Data items berhasil diambil", itemsWithStats);
+    const pagination = listQuery.paginationRequested
+      ? {
+          total: await prisma.itemMasters.count({ where }),
+          page: listQuery.page,
+          limit: listQuery.limit,
+        }
+      : null;
+
+    if (pagination) {
+      pagination.totalPages = Math.ceil(pagination.total / pagination.limit);
+    }
+
+    return sendSuccess(
+      res,
+      "Data items berhasil diambil",
+      itemsWithStats,
+      200,
+      pagination ? { pagination } : null,
+    );
   } catch (err) {
     next(err);
   }

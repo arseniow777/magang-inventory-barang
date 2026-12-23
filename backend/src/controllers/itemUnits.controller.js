@@ -1,13 +1,30 @@
 import prisma from "../config/prisma.js";
 import { sendSuccess, sendError } from "../utils/response.js";
 import { createAuditLog } from "../utils/audit.js";
+import { parsePaginationAndSort } from "../utils/listQuery.js";
 
 export const getItemUnits = async (req, res, next) => {
   try {
-    const { status, item_id, location_id, search } = req.query;
+    const { status, condition, item_id, location_id, search } = req.query;
+    const listQuery = parsePaginationAndSort(req.query, {
+      sortFields: [
+        "id",
+        "unit_code",
+        "status",
+        "condition",
+        "item_id",
+        "location_id",
+      ],
+      defaultSortBy: "unit_code",
+    });
+
+    if (listQuery.error) {
+      return sendError(res, listQuery.error, 400);
+    }
 
     const where = {};
     if (status) where.status = status;
+    if (condition) where.condition = condition;
     if (item_id) where.item_id = parseInt(item_id);
     if (location_id) where.location_id = parseInt(location_id);
     if (search) {
@@ -19,6 +36,10 @@ export const getItemUnits = async (req, res, next) => {
 
     const units = await prisma.itemUnits.findMany({
       where,
+      orderBy: listQuery.orderBy,
+      ...(listQuery.paginationRequested
+        ? { skip: listQuery.skip, take: listQuery.take }
+        : {}),
       include: {
         item: {
           include: { photos: true },
@@ -27,7 +48,25 @@ export const getItemUnits = async (req, res, next) => {
       },
     });
 
-    return sendSuccess(res, "Data item units berhasil diambil", units);
+    const pagination = listQuery.paginationRequested
+      ? {
+          total: await prisma.itemUnits.count({ where }),
+          page: listQuery.page,
+          limit: listQuery.limit,
+        }
+      : null;
+
+    if (pagination) {
+      pagination.totalPages = Math.ceil(pagination.total / pagination.limit);
+    }
+
+    return sendSuccess(
+      res,
+      "Data item units berhasil diambil",
+      units,
+      200,
+      pagination ? { pagination } : null,
+    );
   } catch (err) {
     next(err);
   }

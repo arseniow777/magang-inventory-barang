@@ -87,6 +87,67 @@ test("getItemUnits applies status, item, location, and search filters", async ()
   assert.deepEqual(res.body.data, units);
 });
 
+test("getItemUnits supports condition filters, pagination, and sorting", async () => {
+  let listQuery;
+  let countQuery;
+  const units = [{ id: 2, unit_code: "CAM-002" }];
+  const res = createResponse();
+
+  await withMockedMethods(
+    [
+      [
+        prisma.itemUnits,
+        "findMany",
+        async (options) => {
+          listQuery = options;
+          return units;
+        },
+      ],
+      [
+        prisma.itemUnits,
+        "count",
+        async (options) => {
+          countQuery = options;
+          return 31;
+        },
+      ],
+    ],
+    async () => {
+      await getItemUnits(
+        {
+          query: {
+            condition: "damaged",
+            page: "2",
+            limit: "10",
+            sortBy: "unit_code",
+            sortOrder: "desc",
+          },
+        },
+        res,
+        (error) => {
+          throw error;
+        },
+      );
+    },
+  );
+
+  assert.deepEqual(listQuery.where, { condition: "damaged" });
+  assert.deepEqual(countQuery, { where: listQuery.where });
+  assert.equal(listQuery.skip, 10);
+  assert.equal(listQuery.take, 10);
+  assert.deepEqual(listQuery.orderBy, [
+    { unit_code: "desc" },
+    { id: "asc" },
+  ]);
+  assert.deepEqual(res.body.data, units);
+  assert.deepEqual(res.body.pagination, {
+    total: 31,
+    page: 2,
+    limit: 10,
+    totalPages: 4,
+  });
+});
+
 test("getItems applies search across item name, model code, and category", async () => {
   let itemQuery;
   let groupByQuery;
@@ -145,6 +206,80 @@ test("getItems applies search across item name, model code, and category", async
     transferred: 0,
     sold: 0,
     demolished: 0,
+  });
+});
+
+test("getItems rejects unsupported sort fields without querying Prisma", async () => {
+  const res = createResponse();
+
+  await getItems(
+    { query: { sortBy: "password_hash" } },
+    res,
+    (error) => {
+      throw error;
+    },
+  );
+
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /sortBy/);
+});
+
+test("getItems applies category filtering with pagination and sorting", async () => {
+  let listQuery;
+  let countQuery;
+  const res = createResponse();
+
+  await withMockedMethods(
+    [
+      [
+        prisma.itemMasters,
+        "findMany",
+        async (options) => {
+          listQuery = options;
+          return [];
+        },
+      ],
+      [
+        prisma.itemMasters,
+        "count",
+        async (options) => {
+          countQuery = options;
+          return 0;
+        },
+      ],
+    ],
+    async () => {
+      await getItems(
+        {
+          query: {
+            category: "Elektronik",
+            page: "1",
+            limit: "25",
+            sortBy: "created_at",
+            sortOrder: "desc",
+          },
+        },
+        res,
+        (error) => {
+          throw error;
+        },
+      );
+    },
+  );
+
+  assert.deepEqual(listQuery.where, { category: "Elektronik" });
+  assert.deepEqual(countQuery, { where: listQuery.where });
+  assert.equal(listQuery.skip, 0);
+  assert.equal(listQuery.take, 25);
+  assert.deepEqual(listQuery.orderBy, [
+    { created_at: "desc" },
+    { id: "asc" },
+  ]);
+  assert.deepEqual(res.body.pagination, {
+    total: 0,
+    page: 1,
+    limit: 25,
+    totalPages: 0,
   });
 });
 

@@ -17,9 +17,17 @@ Gunakan bentuk response yang konsisten agar frontend mudah diparsing.
 {
   "success": true,
   "message": "Data berhasil diambil",
-  "data": {}
+  "data": [],
+  "pagination": {
+    "total": 42,
+    "page": 1,
+    "limit": 20,
+    "totalPages": 3
+  }
 }
 ```
+
+`pagination` hanya disertakan pada endpoint daftar yang diminta dengan parameter `page` atau `limit`.
 
 ## Format Response Error
 
